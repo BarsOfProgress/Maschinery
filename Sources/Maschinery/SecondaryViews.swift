@@ -16,6 +16,9 @@ struct LibrariesView: View {
                 Text("YOUR LIBRARIES").font(.system(size: 18, weight: .bold)).tracking(1)
                 Spacer()
                 Toggle("Grid", isOn: $grid).toggleStyle(.switch)
+                Button("Reset Database…") { model.resetMaschineDatabase() }
+                    .disabled(model.busy)
+                    .help("Clear the Maschine 3 browser index so Maschine can rebuild it on launch")
                 Button("Refresh") { model.refreshCatalogue() }.disabled(model.refreshingCatalogue || model.offline)
             }
             collectionSummary

@@ -10,6 +10,19 @@ final class CoreTests: XCTestCase {
     func directory(_ path: String, in root: URL) throws -> URL {
         let url = root.appendingPathComponent(path); try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true); return url
     }
+    func testBrowserDatabaseResetDeletesOnlyIndexFiles() throws {
+        let root = try fixture()
+        let index = ["komplete.db3", "komplete.db3-wal", "komplete.db3-shm", "komplete.db3-journal"]
+        let preserved = ["user_config.db3", "autosave.mxprj"]
+        for name in index + preserved {
+            try Data(name.utf8).write(to: root.appendingPathComponent(name))
+        }
+
+        try MaschineBrowserDatabase.reset(in: root)
+        try MaschineBrowserDatabase.reset(in: root)
+
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.path)), Set(preserved))
+    }
     func testNormalization() {
         for name in ["Vintage Heat", "VintageHeat_Library", "Vintage Heat Library Part 1", "vintageheat", "Vintage-Heat-Library-Part-2", "VINTAGE HEAT", "VintageHeatLibrary"] { XCTAssertEqual(ProductName.key(name), "vintageheat", name) }
     }

@@ -1,6 +1,17 @@
 import Foundation
 import Darwin
 
+public enum MaschineBrowserDatabase {
+    public static func reset(in directory: URL) throws {
+        for suffix in ["-wal", "-shm", "-journal", ""] {
+            let file = directory.appendingPathComponent("komplete.db3" + suffix)
+            if unlink(file.path) != 0 && errno != ENOENT {
+                throw SecureDirectory.failure("Delete " + file.lastPathComponent)
+            }
+        }
+    }
+}
+
 public struct RepairPlan: Sendable {
     public let request: RegistrationRequest?
     public var permissions: PermissionRepairRequest? = nil

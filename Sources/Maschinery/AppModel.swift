@@ -242,6 +242,35 @@ import MaschineryCore
     }
     func setProgress(_ progress: CopyProgress) { guard Date().timeIntervalSince(lastProgress) > 0.1 || progress.bytes == progress.total else { return }; lastProgress = Date(); fraction = progress.total > 0 ? Double(progress.bytes) / Double(progress.total) : 0; status = currentItem + " · " + progress.phase + " · " + ByteCountFormatter.string(fromByteCount: progress.bytes, countStyle: .file) + " / " + ByteCountFormatter.string(fromByteCount: progress.total, countStyle: .file); Task { await refreshLogs() } }
     func refreshLogs() async { logs = await log.snapshot() }
+    func resetMaschineDatabase() {
+        guard !busy else { return }
+        let bundleID = "com.native-instruments.Maschine 3"
+        let result = NSAlert()
+        do {
+            let confirmation = NSAlert()
+            confirmation.alertStyle = .warning
+            confirmation.messageText = "Reset the Maschine 3 browser database?"
+            confirmation.informativeText = "This permanently deletes the current browser index. Maschine 3 will rescan its registered libraries the next time it opens. Quit Maschine 3 and any DAW hosting it before continuing."
+            confirmation.addButton(withTitle: "Cancel")
+            confirmation.addButton(withTitle: "Reset Database")
+            guard confirmation.runModal() == .alertSecondButtonReturn else { return }
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
+                throw MaschineryError.invalid("Quit Maschine 3 before resetting its browser database.")
+            }
+
+            let directory = URL.applicationSupportDirectory
+                .appendingPathComponent("Native Instruments/Maschine 3", isDirectory: true)
+            try MaschineBrowserDatabase.reset(in: directory)
+            result.messageText = "Maschine 3 browser database reset"
+            result.informativeText = "Open Maschine 3 to rebuild its browser index."
+            result.runModal()
+        } catch {
+            result.alertStyle = .warning
+            result.messageText = "Couldn’t reset the Maschine 3 browser database"
+            result.informativeText = error.localizedDescription
+            result.runModal()
+        }
+    }
     func audit() {
         guard !busy else { return }
         libraryScanHasStarted = true
