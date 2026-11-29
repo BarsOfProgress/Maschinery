@@ -69,9 +69,12 @@ public enum ExistingLibraryService {
         return false
     }
 
-    public static func audit(preferences: URL = URL(fileURLWithPath: "/Library/Preferences"), serviceCenter: URL = URL(fileURLWithPath: "/Library/Application Support/Native Instruments/Service Center"), resources: URL = URL(fileURLWithPath: "/Users/Shared/NI Resources/image"), maschineOnly: Bool = false, onLibrary: @Sendable (InstalledLibrary) -> Void = { _ in }, onProgress: @Sendable (Int, Int) -> Void = { _, _ in }) throws -> [InstalledLibrary] {
+    public static func audit(preferences: URL = URL(fileURLWithPath: "/Library/Preferences"), serviceCenter: URL = URL(fileURLWithPath: "/Library/Application Support/Native Instruments/Service Center"), resources: URL = URL(fileURLWithPath: "/Users/Shared/NI Resources/image"), installedProducts: URL? = nil, maschineOnly: Bool = false, onLibrary: @Sendable (InstalledLibrary) -> Void = { _ in }, onProgress: @Sendable (Int, Int) -> Void = { _, _ in }) throws -> [InstalledLibrary] {
         let catalogueNames: Set<String> = maschineOnly ? Set((try? CatalogueSnapshot.bundled().products.map { ProductName.key($0.name) }) ?? []) : []
         let registrations = try SafeTree.children(preferences).filter { $0.lastPathComponent.hasPrefix("com.native-instruments.") && $0.pathExtension == "plist" }
+        let systemLocations = RegistrationLocations.system
+        let records = installedProducts ?? (preferences.standardizedFileURL.path == systemLocations.preferences.path ? systemLocations.installedProducts : nil)
+        let nativeAccess = records.flatMap { try? SecureDirectory(root: $0, create: false) }
         onProgress(0, registrations.count)
         var libraries = try registrations.enumerated().compactMap { index, plist -> InstalledLibrary? in
             try Task.checkCancellation()
@@ -83,6 +86,18 @@ public enum ExistingLibraryService {
                 if let path = values?["ContentDir"] as? String, let resolved = contentURL(path) { content = resolved } else { issues.append(.registration) }
                 version = values?["ContentVersion"] as? String
             } catch { issues.append(.registration) }
+            // An HFS volume name can resolve to a different mount point than Native Access used.
+            // Prefer the existing plist path when reachable, since older JSON can outlive a move.
+            if content.map(SafeTree.isDirectory) != true,
+               let nativeAccess,
+               let (data, _) = try? nativeAccess.read(name + ".json", maximum: 1024 * 1024, createParents: false),
+               let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let path = values["ContentDir"] as? String, path.hasPrefix("/"),
+               let resolved = contentURL(path), SafeTree.isDirectory(resolved) {
+                content = resolved
+                version = values["ContentVersion"] as? String ?? version
+                issues.removeAll { $0 == .registration }
+            }
             if maschineOnly {
                 let candidate = InstalledLibrary(id: plist, name: name, content: content, version: version, artwork: nil, issues: issues, serviceCenter: serviceCenter)
                 if try !isMaschineLibrary(candidate, catalogueNames: catalogueNames) { return nil }

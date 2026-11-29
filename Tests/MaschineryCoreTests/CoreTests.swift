@@ -130,6 +130,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try ExistingLibraryService.audit(preferences: prefs, serviceCenter: sc, resources: art).count, 3)
     }
 
+    func testNativeAccessAbsolutePathRecoversUnreachablePlistRegistration() throws {
+        let root = try fixture()
+        let prefs = try directory("Preferences", in: root)
+        let xml = try directory("Service Center", in: root)
+        let images = try directory("Images", in: root)
+        let records = try directory("installed_products", in: root)
+        let groups = try directory("Renamed Mount/Test Library/Groups", in: root)
+        try Data("native group fixture".utf8).write(to: groups.appendingPathComponent("Test.mxgrp"))
+        let library = groups.deletingLastPathComponent()
+        let plist = prefs.appendingPathComponent("com.native-instruments.Test.plist")
+        let record = records.appendingPathComponent("Test.json")
+        try JSONSerialization.data(withJSONObject: ["ContentDir": library.path, "ContentVersion": "2"]).write(to: record)
+
+        let offline = "Missing Volume \(UUID()):Test Library:"
+        try PropertyListSerialization.data(fromPropertyList: ["ContentDir": offline, "ContentVersion": "1"], format: .xml, options: 0).write(to: plist)
+        let recovered = try ExistingLibraryService.audit(preferences: prefs, serviceCenter: xml, resources: images, installedProducts: records, maschineOnly: true)
+        XCTAssertEqual(recovered.map(\.name), ["Test"])
+        XCTAssertEqual(recovered.first?.content?.path, library.path)
+        XCTAssertEqual(recovered.first?.version, "2")
+
+        let reachable = try directory("Reachable Plist Library", in: root)
+        try PropertyListSerialization.data(fromPropertyList: ["ContentDir": reachable.path, "ContentVersion": "1"], format: .xml, options: 0).write(to: plist)
+        let existing = try ExistingLibraryService.audit(preferences: prefs, serviceCenter: xml, resources: images, installedProducts: records)
+        XCTAssertEqual(existing.first?.content?.path, reachable.path)
+        XCTAssertEqual(existing.first?.version, "1")
+    }
+
     func testKontaktInternalGroupsAndFactoryProductsAreNotExpansions() throws {
         let root = try fixture(), prefs = try directory("prefs", in: root), sc = try directory("xml", in: root), images = try directory("images", in: root)
         let records = [("Kontakt 8", "groups/Internal.nkg"), ("Unrelated Instrument", "Sounds/Instrument.nki"), ("Maschine 3", "Groups/Factory.mxgrp"), ("Kontakt Factory Library 2", "Groups/Factory.mxgrp"), ("Real Expansion", "Groups/Kits/Expansion.mxgrp"), ("Legacy Expansion", "Sounds/Old.msnd")]
